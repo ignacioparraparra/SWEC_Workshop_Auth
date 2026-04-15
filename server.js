@@ -7,7 +7,7 @@ const jwt = require('jsonwebtoken')
 
 // The greater the number, the harder the password is to crack
 const saltRounds = 10
-const testHash = "$2b$10$BfjjZcbE6tOTFGyAp7pcC.Jw/TknRi0MVU8xmbRy7A8U9WltzvJXe"
+const testHash = "$2b$10$aVqCYAzFxkRHt4.MklDyDeoBTi.3Rfr836Qb2hsojVS1krLJ8zVUO"
 
 // Lets us send json with express
 app.use(express.json())
@@ -30,6 +30,7 @@ app.post('/signup', (req, res) => {
     })
 })
 
+let refreshTokens = []
 // Takes username and password, compares password to hash in db
 // serializes user into payload to sign jwt, returns token
 app.post('/login', (req, res) => {
@@ -49,7 +50,8 @@ app.post('/login', (req, res) => {
             const accessToken = generateAccessToken(user)
 
             const refreshToken = jwt.sign(user, process.env.REFRESH_TOKEN_SECRET)
-
+            // STORE IN DB IN PROD!!!!
+            refreshTokens.push(refreshToken)
             return res.json({accessToken : accessToken, refreshToken : refreshToken})
         }
 
@@ -63,12 +65,38 @@ app.post('/token', (req,res) => {
     const refreshToken = req.body.token
 
     if (refreshToken === null) return res.sendStatus(401)
+
+    if (!refreshTokens.includes(refreshToken)) return res.sendStatus(403)
     
     jwt.verify(refreshToken, process.env.REFRESH_TOKEN_SECRET, (err, user) => {
         if (err) return res.status(403).send('Failed to verify')
         const accessToken = generateAccessToken({name : user.name})
         res.json({accessToken : accessToken})
     })    
+})
+
+posts = [
+    {
+        username: "Bob",
+        likes : 10
+    },
+    {
+        username: "John",
+        likes: 20
+    },
+    {
+        username : "Alex",
+        likes : 1000
+    }
+]
+
+app.get('/post', authenticateToken, (req, res) => {
+    res.json(posts.filter(post => post.username === req.user.name))
+})
+
+app.delete('/logout', (req, res) => {
+    refreshTokens = refreshTokens.filter(token => token !== req.body.token)
+    res.sendStatus(204)
 })
 
 app.listen(8980, (error) => {
@@ -78,4 +106,17 @@ app.listen(8980, (error) => {
 
 function generateAccessToken(user) {
     return jwt.sign(user, process.env.ACCESS_TOKEN_SECRET, {expiresIn: '5m'})
+}
+
+function authenticateToken(req, res, next) {
+    const authHeader = req.headers['authorization']
+    const token = authHeader && authHeader.split(" ")[1]
+
+    if (token === null) return res.sendStatus(401)
+    
+    jwt.verify(token, process.env.ACCESS_TOKEN_SECRET, (err, user) => {
+        if (err) return res.sendStatus(403)
+        req.user = user
+        next()
+    })
 }
